@@ -66,6 +66,49 @@ class GoogleCalendarTests(unittest.TestCase):
 
         self.assertEqual(rows[0]["description"], "Notes\r")
 
+    def test_only_selected_calendars_are_queried(self):
+        output = (
+            "start_date\tstart_time\tend_date\tend_time\ttitle\tcalendar\n"
+            "2026-09-02\t12:00\t2026-09-02\t13:00\tReview\tWork\n"
+        )
+
+        def selected_calendar_query(command):
+            selected = [
+                command[index + 1]
+                for index, argument in enumerate(command)
+                if argument == "--calendar"
+            ]
+            return output if selected == ["Work"] else None
+
+        with (
+            mock.patch.object(widget, "VISIBLE", ["Work"]),
+            mock.patch.object(widget, "run_capped", side_effect=selected_calendar_query),
+        ):
+            rows = widget.parse_google_rows(date(2026, 9, 2), date(2026, 9, 2))
+
+        self.assertEqual([row["title"] for row in rows], ["Review"])
+
+    def test_falls_back_without_email_detail_when_details_all_fails(self):
+        output = (
+            "start_date\tstart_time\tend_date\tend_time\ttitle\tcalendar\n"
+            "2026-09-02\t12:00\t2026-09-02\t13:00\tReview\tWork\n"
+        )
+        calls = []
+
+        def fail_on_details_all(command):
+            calls.append(command)
+            if "all" in command:
+                return None
+            return output
+
+        with mock.patch.object(widget, "run_capped", side_effect=fail_on_details_all):
+            rows = widget.parse_google_rows(date(2026, 9, 2), date(2026, 9, 2))
+
+        self.assertEqual(len(calls), 2)
+        self.assertIn("all", calls[0])
+        self.assertNotIn("email", calls[1])
+        self.assertEqual([row["title"] for row in rows], ["Review"])
+
 
 if __name__ == "__main__":
     unittest.main()

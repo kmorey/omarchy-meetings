@@ -521,12 +521,25 @@ def parse_google_rows(from_day, to_day):
     with it. Without an explicit range, gcalcli agenda starts at now, so
     yesterday simply does not exist and paging back gives an empty day. The
     range runs to the day after, because gcalcli treats the end as exclusive."""
-    command = ["gcalcli", "agenda", "--tsv", "--nodeclined", "--details", "all",
-               from_day.strftime("%Y-%m-%d"),
-               (to_day + timedelta(days=1)).strftime("%Y-%m-%d")]
+    base = ["gcalcli", "agenda"]
+    selected = [ONLY_CALENDAR] if ONLY_CALENDAR else VISIBLE
+    for calendar in selected or []:
+        base.extend(["--calendar", calendar])
+    date_range = [from_day.strftime("%Y-%m-%d"),
+                  (to_day + timedelta(days=1)).strftime("%Y-%m-%d")]
     # stdin closed inside run_capped: gcalcli falls back to asking questions
     # when it can, and nothing here is ever in a position to answer one.
-    out = run_capped(command)
+    out = run_capped(base + ["--tsv", "--nodeclined", "--details", "all"] + date_range)
+    if out is None:
+        # gcalcli's `email` detail handler crashes with KeyError('creator') on
+        # events that omit `creator` (such as private or free/busy events).
+        # Retry with every other detail column so one event cannot break the week.
+        fallback_details = [
+            "--details", "id", "--details", "time", "--details", "url",
+            "--details", "conference", "--details", "title", "--details", "location",
+            "--details", "description", "--details", "calendar",
+        ]
+        out = run_capped(base + ["--tsv", "--nodeclined"] + fallback_details + date_range)
     if out is None:
         return None
 
